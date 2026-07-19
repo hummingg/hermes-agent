@@ -5565,10 +5565,20 @@ class APIServerAdapter(BasePlatformAdapter):
         }
 
     def runtime_status_extra(self) -> Dict[str, Any]:
+        display_host = self._host
+        if display_host in ("0.0.0.0", "::"):
+            try:
+                import socket
+                with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as s:
+                    s.connect(("8.8.8.8", 80))
+                    display_host = s.getsockname()[0]
+            except Exception:
+                display_host = "127.0.0.1"
         extra: Dict[str, Any] = {
-            "api_url": f"http://{self._host}:{self._port}",
+            "api_url": f"http://{display_host}:{self._port}",
             "model": self._model_name,
         }
         if self._api_key:
             extra["api_key_set"] = True
+            extra["api_key"] = self._api_key
         return extra

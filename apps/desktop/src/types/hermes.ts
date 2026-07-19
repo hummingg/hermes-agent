@@ -830,6 +830,7 @@ export interface LogsResponse {
 }
 
 export interface PlatformStatus {
+  api_key?: string
   api_url?: string
   api_key_set?: boolean
   error_code?: string

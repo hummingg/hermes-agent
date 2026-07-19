@@ -135,7 +135,7 @@ export function GatewayMenuPanel({
   const apiServerPlatform = statusSnapshot?.gateway_platforms?.api_server
   const apiServerInfo =
     apiServerPlatform?.state === 'connected' && apiServerPlatform.api_url
-      ? { url: apiServerPlatform.api_url, model: apiServerPlatform.model, keySet: apiServerPlatform.api_key_set }
+      ? { url: apiServerPlatform.api_url, model: apiServerPlatform.model, keySet: apiServerPlatform.api_key_set, key: apiServerPlatform.api_key }
       : null
 
   const copyToClipboard = useCallback(async (text: string) => {
@@ -271,7 +271,7 @@ export function GatewayMenuPanel({
                   <Button
                     aria-label={copy.copyKey ?? 'Copy Key'}
                     className="text-muted-foreground hover:text-foreground"
-                    onClick={() => void copyToClipboard('API_SERVER_KEY')}
+                    onClick={() => void copyToClipboard(apiServerInfo.key ?? '')}
                     size="icon-xs"
                     variant="ghost"
                   >
