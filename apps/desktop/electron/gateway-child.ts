@@ -1,0 +1,162 @@
+/**
+ * gateway-child.ts
+ *
+ * Gateway process lifecycle management for the desktop app.
+ *
+ * The desktop app can optionally spawn `hermes gateway run` alongside the
+ * `hermes serve` backend. The gateway connects messaging platform adapters
+ * (Telegram, Discord, Slack, etc.) while the serve backend handles the
+ * desktop chat UI over WebSocket JSON-RPC.
+ *
+ * The gateway is a best-effort companion: it may fail to start (e.g. no
+ * platforms configured) without blocking the desktop app. Status is tracked
+ * so the renderer can show gateway state in the UI.
+ */
+
+import { type ChildProcess, type SpawnOptions, spawn } from 'node:child_process'
+import { stopBackendChild, type KillableChild, type StopBackendChildDeps } from './backend-child'
+
+export type GatewayStatus = 'stopped' | 'starting' | 'running' | 'failed'
+
+export interface GatewayState {
+  status: GatewayStatus
+  error?: string
+  pid?: number
+}
+
+let gatewayProcess: ChildProcess | null = null
+let gatewayStatus: GatewayStatus = 'stopped'
+let gatewayError: string | undefined
+
+export function getGatewayState(): GatewayState {
+  return {
+    status: gatewayStatus,
+    error: gatewayError,
+    pid: gatewayProcess?.pid ?? undefined
+  }
+}
+
+export function isGatewayRunning(): boolean {
+  return gatewayStatus === 'running' && gatewayProcess !== null && !gatewayProcess.killed
+}
+
+const GATEWAY_READY_RE = /^Gateway.*(started|ready|running)/im
+const GATEWAY_FATAL_RE = /^(?:ERROR|CRITICAL|FATAL|Another gateway instance)/im
+
+export interface StartGatewayOptions {
+  command: string
+  profile?: string
+  env: SpawnOptions['env']
+  cwd: string
+  shell?: boolean | string
+  forceKillProcessTree: (pid: number) => void
+  isWindows?: boolean
+  rememberLog: (chunk: string | Buffer) => void
+}
+
+export async function startGateway(opts: StartGatewayOptions): Promise<GatewayState> {
+  if (gatewayProcess && !gatewayProcess.killed) {
+    return getGatewayState()
+  }
+
+  gatewayStatus = 'starting'
+  gatewayError = undefined
+
+  const gatewayArgs: string[] = []
+  if (opts.profile) {
+    gatewayArgs.push('--profile', opts.profile)
+  }
+  gatewayArgs.push('gateway', 'run', '--replace')
+
+  const child = spawn(opts.command, gatewayArgs, {
+    cwd: opts.cwd,
+    env: { ...opts.env },
+    shell: opts.shell,
+    stdio: ['ignore', 'pipe', 'pipe']
+  })
+
+  gatewayProcess = child
+
+  if (!child.pid) {
+    gatewayStatus = 'failed'
+    gatewayError = 'Gateway process failed to spawn'
+    return getGatewayState()
+  }
+
+  child.stdout?.on('data', opts.rememberLog)
+  child.stderr?.on('data', opts.rememberLog)
+
+  child.once('error', err => {
+    if (gatewayProcess === child) {
+      gatewayStatus = 'failed'
+      gatewayError = err.message
+      gatewayProcess = null
+    }
+  })
+
+  child.once('exit', (code, signal) => {
+    if (gatewayProcess === child) {
+      gatewayStatus = code === 0 ? 'stopped' : 'failed'
+      gatewayError = code !== 0 && code !== null ? `Gateway exited with code ${code}` : signal ? `Gateway killed by ${signal}` : undefined
+      gatewayProcess = null
+    }
+  })
+
+  const ready = await new Promise<boolean>(resolve => {
+    let buf = ''
+    let settled = false
+
+    const done = (result: boolean) => {
+      if (settled) return
+      settled = true
+      resolve(result)
+    }
+
+    const onStderr = (chunk: Buffer | string) => {
+      buf += chunk.toString()
+      let nl: number
+      while ((nl = buf.indexOf('\n')) !== -1) {
+        const line = buf.slice(0, nl)
+        buf = buf.slice(nl + 1)
+        if (GATEWAY_READY_RE.test(line)) {
+          done(true)
+          return
+        }
+        if (GATEWAY_FATAL_RE.test(line)) {
+          done(false)
+          return
+        }
+      }
+    }
+
+    child.stderr?.on('data', onStderr)
+    child.stdout?.on('data', onStderr)
+
+    setTimeout(() => {
+      if (!settled && child.pid && !child.killed) {
+        done(true)
+      } else if (!settled) {
+        done(false)
+      }
+    }, 30_000)
+  })
+
+  if (gatewayProcess === child) {
+    gatewayStatus = ready ? 'running' : 'failed'
+    if (!ready) {
+      gatewayError = gatewayError ?? 'Gateway did not report ready in time'
+    }
+  }
+
+  return getGatewayState()
+}
+
+export function stopGatewayChild(forceKillProcessTree: (pid: number) => void, isWindows?: boolean) {
+  if (!gatewayProcess) return
+
+  const deps: StopBackendChildDeps = { forceKillProcessTree, isWindows }
+  stopBackendChild(gatewayProcess as KillableChild, deps)
+  gatewayStatus = 'stopped'
+  gatewayProcess = null
+  gatewayError = undefined
+}

@@ -30,6 +30,7 @@ import {
 import nodePty from 'node-pty'
 
 import { stopBackendChild as stopBackendChildImpl } from './backend-child'
+import { getGatewayState, startGateway, stopGatewayChild } from './gateway-child'
 import { dashboardFallbackArgs, sourceDeclaresServe } from './backend-command'
 import { createBackendConnectionState } from './backend-connection-state'
 import { buildDesktopBackendEnv, normalizeHermesHomeRoot } from './backend-env'
@@ -6516,6 +6517,7 @@ function resetHermesConnection({ soft = false } = {}) {
   backendStartFailure = null
   const hermesProcess = backendConnectionState.invalidate()
   stopBackendChild(hermesProcess)
+  stopGatewayChild(forceKillProcessTree, IS_WINDOWS)
 
   if (!soft) {
     resetBootProgressForReconnect()
@@ -7113,6 +7115,26 @@ async function startHermes() {
       error: null
     })
 
+    // Best-effort gateway start: messaging platforms (Telegram, Discord, etc.)
+    // run alongside the serve backend. Failure is non-fatal — the desktop chat
+    // UI works without the gateway.
+    startGateway({
+      command: backend.command,
+      profile: activeProfile || undefined,
+      env: {
+        ...process.env,
+        HERMES_HOME,
+        TERMINAL_CWD: hermesCwd,
+        HERMES_DESKTOP: '1',
+        ...backend.env
+      },
+      cwd: hermesCwd,
+      shell: backend.shell,
+      forceKillProcessTree,
+      isWindows: IS_WINDOWS,
+      rememberLog
+    }).catch(() => {})
+
     return {
       baseUrl,
       mode: 'local',
@@ -7692,6 +7714,7 @@ ipcMain.handle('hermes:backend:touch', async (_event, profile) => {
   return { ok: true }
 })
 ipcMain.handle('hermes:gateway:ws-url', async (_event, profile) => freshGatewayWsUrl(profile))
+ipcMain.handle('hermes:gateway:status', () => getGatewayState())
 ipcMain.handle('hermes:window:openSession', async (_event, sessionId, opts) => {
   if (typeof sessionId !== 'string' || !sessionId.trim()) {
     return { ok: false, error: 'invalid-session-id' }
@@ -9518,6 +9541,7 @@ app.on('before-quit', () => {
   }
 
   stopBackendChild(backendConnectionState.getProcess())
+  stopGatewayChild(forceKillProcessTree, IS_WINDOWS)
   stopAllPoolBackends()
 })
 
