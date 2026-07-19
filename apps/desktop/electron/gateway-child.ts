@@ -14,6 +14,8 @@
  */
 
 import { type ChildProcess, type SpawnOptions, spawn } from 'node:child_process'
+import * as fs from 'node:fs'
+import * as path from 'node:path'
 import { stopBackendChild, type KillableChild, type StopBackendChildDeps } from './backend-child'
 
 export type GatewayStatus = 'stopped' | 'starting' | 'running' | 'failed'
@@ -157,10 +159,33 @@ export async function startGateway(opts: StartGatewayOptions): Promise<GatewaySt
 }
 
 export function stopGatewayChild(forceKillProcessTree: (pid: number) => void, isWindows?: boolean) {
-  if (!gatewayProcess) return
-
   const deps: StopBackendChildDeps = { forceKillProcessTree, isWindows }
-  stopBackendChild(gatewayProcess as KillableChild, deps)
+
+  if (gatewayProcess) {
+    stopBackendChild(gatewayProcess as KillableChild, deps)
+  }
+
+  // Also kill any orphan gateway process recorded in gateway_state.json
+  // (e.g. from a previous desktop session that exited without cleanup).
+  try {
+    const hermesHome = process.env.HERMES_HOME || ''
+    if (hermesHome) {
+      const statePath = path.join(hermesHome, 'gateway_state.json')
+      const raw = fs.readFileSync(statePath, 'utf8')
+      const state = JSON.parse(raw)
+      const orphanPid = state?.pid
+      if (
+        Number.isInteger(orphanPid) &&
+        orphanPid !== gatewayProcess?.pid &&
+        orphanPid !== process.pid
+      ) {
+        forceKillProcessTree(orphanPid)
+      }
+    }
+  } catch {
+    // State file missing or unreadable — nothing to clean up.
+  }
+
   gatewayStatus = 'stopped'
   gatewayProcess = null
   gatewayError = undefined
