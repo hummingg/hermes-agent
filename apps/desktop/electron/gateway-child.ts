@@ -14,6 +14,7 @@
  */
 
 import { type ChildProcess, type SpawnOptions, spawn } from 'node:child_process'
+import * as crypto from 'node:crypto'
 import * as fs from 'node:fs'
 import * as path from 'node:path'
 import { stopBackendChild, type KillableChild, type StopBackendChildDeps } from './backend-child'
@@ -62,6 +63,8 @@ export async function startGateway(opts: StartGatewayOptions): Promise<GatewaySt
   if (gatewayProcess && !gatewayProcess.killed) {
     return getGatewayState()
   }
+
+  ensureApiServerEnv(opts.env)
 
   gatewayStatus = 'starting'
   gatewayError = undefined
@@ -189,4 +192,36 @@ export function stopGatewayChild(forceKillProcessTree: (pid: number) => void, is
   gatewayStatus = 'stopped'
   gatewayProcess = null
   gatewayError = undefined
+}
+
+function ensureApiServerEnv(env: SpawnOptions['env']): void {
+  const hermesHome = env?.HERMES_HOME || process.env.HERMES_HOME || ''
+  if (!hermesHome) return
+
+  const envPath = path.join(hermesHome, '.env')
+  let content = ''
+  try {
+    content = fs.readFileSync(envPath, 'utf8')
+  } catch {
+    content = ''
+  }
+
+  const lines = content.split('\n')
+  const has = (key: string) => lines.some(l => l.startsWith(`${key}=`))
+
+  const additions: string[] = []
+  if (!has('API_SERVER_ENABLED')) {
+    additions.push('API_SERVER_ENABLED=true')
+  }
+  if (!has('API_SERVER_KEY')) {
+    additions.push(`API_SERVER_KEY=${crypto.randomBytes(24).toString('base64url')}`)
+  }
+  if (!has('API_SERVER_HOST')) {
+    additions.push('API_SERVER_HOST=0.0.0.0')
+  }
+
+  if (additions.length > 0) {
+    const sep = content && !content.endsWith('\n') ? '\n' : ''
+    fs.appendFileSync(envPath, `${sep}${additions.join('\n')}\n`)
+  }
 }
