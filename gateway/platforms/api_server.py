@@ -5464,3 +5464,12 @@ class APIServerAdapter(BasePlatformAdapter):
             "host": self._host,
             "port": self._port,
         }
+
+    def runtime_status_extra(self) -> Dict[str, Any]:
+        extra: Dict[str, Any] = {
+            "api_url": f"http://{self._host}:{self._port}",
+            "model": self._model_name,
+        }
+        if self._api_key:
+            extra["api_key_set"] = True
+        return extra

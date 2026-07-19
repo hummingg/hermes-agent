@@ -45,6 +45,8 @@ const GATEWAY_FATAL_RE = /^(?:ERROR|CRITICAL|FATAL|Another gateway instance)/im
 
 export interface StartGatewayOptions {
   command: string
+  /** Prefix args from the backend (e.g. ['-m', 'hermes_cli.main']) to prepend before the gateway subcommand. */
+  argsPrefix?: string[]
   profile?: string
   env: SpawnOptions['env']
   cwd: string
@@ -63,6 +65,9 @@ export async function startGateway(opts: StartGatewayOptions): Promise<GatewaySt
   gatewayError = undefined
 
   const gatewayArgs: string[] = []
+  if (opts.argsPrefix && opts.argsPrefix.length > 0) {
+    gatewayArgs.push(...opts.argsPrefix)
+  }
   if (opts.profile) {
     gatewayArgs.push('--profile', opts.profile)
   }

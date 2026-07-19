@@ -1,4 +1,4 @@
-import { type ReactNode, useEffect, useRef, useState } from 'react'
+import { type ReactNode, useCallback, useEffect, useRef, useState } from 'react'
 
 import { StatusDot, type StatusTone } from '@/components/status-dot'
 import { Button } from '@/components/ui/button'
@@ -6,7 +6,7 @@ import { LogView } from '@/components/ui/log-view'
 import { Tip } from '@/components/ui/tooltip'
 import { getLogs } from '@/hermes'
 import { useI18n } from '@/i18n'
-import { LayoutDashboard, RefreshCw } from '@/lib/icons'
+import { Copy, LayoutDashboard, RefreshCw } from '@/lib/icons'
 import type { RuntimeReadinessResult } from '@/lib/runtime-readiness'
 import { cn } from '@/lib/utils'
 import { runGatewayRestart } from '@/store/system-actions'
@@ -132,6 +132,20 @@ export function GatewayMenuPanel({
   const platforms = Object.entries(statusSnapshot?.gateway_platforms || {}).sort(([l], [r]) => l.localeCompare(r))
   const recentLogs = useGatewayLogTail()
 
+  const apiServerPlatform = statusSnapshot?.gateway_platforms?.api_server
+  const apiServerInfo =
+    apiServerPlatform?.state === 'connected' && apiServerPlatform.api_url
+      ? { url: apiServerPlatform.api_url, model: apiServerPlatform.model, keySet: apiServerPlatform.api_key_set }
+      : null
+
+  const copyToClipboard = useCallback(async (text: string) => {
+    try {
+      await navigator.clipboard.writeText(text)
+    } catch {
+      // Fallback: silently ignore
+    }
+  }, [])
+
   // Keep the tail pinned to the latest line as it streams.
   const logScrollRef = useRef<HTMLDivElement>(null)
 
@@ -222,6 +236,51 @@ export function GatewayMenuPanel({
               </li>
             ))}
           </ul>
+        </Section>
+      )}
+
+      {apiServerInfo && (
+        <Section>
+          <SectionLabel>{copy.apiEndpoint ?? 'API Endpoint'}</SectionLabel>
+          <div className="mt-1.5 space-y-1 text-xs">
+            <div className="flex items-center justify-between gap-2">
+              <code className="truncate text-[0.7rem] text-foreground/80">{apiServerInfo.url}</code>
+              <Tip label={copy.copyUrl ?? 'Copy URL'}>
+                <Button
+                  aria-label={copy.copyUrl ?? 'Copy URL'}
+                  className="text-muted-foreground hover:text-foreground"
+                  onClick={() => void copyToClipboard(apiServerInfo.url)}
+                  size="icon-xs"
+                  variant="ghost"
+                >
+                  <Copy />
+                </Button>
+              </Tip>
+            </div>
+            {apiServerInfo.model && (
+              <div className="text-[0.66rem] text-muted-foreground">
+                {copy.model ?? 'Model'}: <span className="text-foreground/70">{apiServerInfo.model}</span>
+              </div>
+            )}
+            {apiServerInfo.keySet && (
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-[0.66rem] text-muted-foreground">
+                  {copy.apiKeySet ?? 'API Key configured'}
+                </span>
+                <Tip label={copy.copyKey ?? 'Copy Key'}>
+                  <Button
+                    aria-label={copy.copyKey ?? 'Copy Key'}
+                    className="text-muted-foreground hover:text-foreground"
+                    onClick={() => void copyToClipboard('API_SERVER_KEY')}
+                    size="icon-xs"
+                    variant="ghost"
+                  >
+                    <Copy />
+                  </Button>
+                </Tip>
+              </div>
+            )}
+          </div>
         </Section>
       )}
     </div>

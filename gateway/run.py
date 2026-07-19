@@ -4880,6 +4880,7 @@ class GatewayRunner(GatewayAuthorizationMixin, GatewayKanbanWatchersMixin, Gatew
         platform_state: Optional[str] = None,
         error_code: Optional[str] = None,
         error_message: Optional[str] = None,
+        platform_extra: Optional[dict] = None,
     ) -> None:
         try:
             from gateway.status import write_runtime_status
@@ -4888,6 +4889,7 @@ class GatewayRunner(GatewayAuthorizationMixin, GatewayKanbanWatchersMixin, Gatew
                 platform_state=platform_state,
                 error_code=error_code,
                 error_message=error_message,
+                platform_extra=platform_extra,
             )
         except Exception:
             pass
@@ -7412,11 +7414,13 @@ class GatewayRunner(GatewayAuthorizationMixin, GatewayKanbanWatchersMixin, Gatew
                     self.adapters[platform] = adapter
                     self._sync_voice_mode_state_to_adapter(adapter)
                     connected_count += 1
+                    _platform_extra = getattr(adapter, "runtime_status_extra", None)
                     self._update_platform_runtime_status(
                         platform.value,
                         platform_state="connected",
                         error_code=None,
                         error_message=None,
+                        platform_extra=_platform_extra() if callable(_platform_extra) else _platform_extra,
                     )
                     logger.info("✓ %s connected", platform.value)
                 else:

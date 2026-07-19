@@ -7120,6 +7120,7 @@ async function startHermes() {
     // UI works without the gateway.
     startGateway({
       command: backend.command,
+      argsPrefix: backend.args && backend.args[0] === '-m' ? backend.args.slice(0, 2) : [],
       profile: activeProfile || undefined,
       env: {
         ...process.env,
